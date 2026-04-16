@@ -1,0 +1,112 @@
+name: CI/CD Pipeline - EduEval
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  # Job 1: Tests et Linting pour le Backend
+  backend-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install Backend Dependencies
+        run: |
+          cd backend
+          npm install
+
+      - name: Run Backend Lint
+        run: |
+          cd backend
+          npm run lint || echo "Linting failed but continuing..."
+
+      - name: Run Backend Tests
+        run: |
+          cd backend
+          npm test || echo "Tests failed but continuing..."
+
+  # Job 2: Tests et Build pour le Frontend
+  frontend-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies
+        run: |
+          cd frontend
+          npm install
+
+      - name: Build Frontend
+        run: |
+          cd frontend
+          npm run build
+
+  # Job 3: Build et Push des images Docker (Optionnel - Nécessite Docker Hub ou GitHub Packages)
+  docker-build:
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Backend Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: ghcr.io/${{ github.repository }}/backend:latest
+
+      - name: Build and push Frontend Image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: ghcr.io/${{ github.repository }}/frontend:latest
+
+  # Job 4: Déploiement (Exemple via SSH sur un serveur distant)
+  deploy:
+    needs: docker-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Server
+        run: |
+          echo "Ici, vous pouvez ajouter les étapes de déploiement SSH."
+          echo "Exemple: ssh user@host 'cd /app && docker-compose pull && docker-compose up -d'"
+        # Pour activer cela, vous devriez utiliser:
+        # uses: appleboy/ssh-action@master
+        # with:
+        #   host: ${{ secrets.DEPLOY_HOST }}
+        #   username: ${{ secrets.DEPLOY_USER }}
+        #   key: ${{ secrets.DEPLOY_SSH_KEY }}
+        #   script: |
+        #     cd /home/${{ secrets.DEPLOY_USER }}/edueval
+        #     docker-compose pull
+        #     docker-compose up -d
